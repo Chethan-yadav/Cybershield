@@ -7,8 +7,11 @@ const STATUSES = ['Submitted', 'Under Review', 'Investigating', 'Resolved'];
 
 export default function AdminDashboardPage() {
   const verifyStudent = async (userId) => {
-    await apiRequest(/admin/users/${userId}/verify, { method: 'PATCH' });
-    if (typeof loadUsers === 'function') await loadUsers();
+    await apiRequest(`/admin/users/${userId}/verify`, { method: "PATCH" });
+    if (typeof loadUsers === "function") await loadUsers();
+    else if (typeof fetchUsers === "function") await fetchUsers();
+    else if (typeof loadAll === "function") await loadAll();
+    else if (typeof refresh === "function") await refresh();
   };
   const [tab, setTab] = useState('incidents');
   const [stats, setStats] = useState(null);
