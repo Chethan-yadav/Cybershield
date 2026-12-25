@@ -52,7 +52,7 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ error: 'An unexpected server error occurred.' });
 });
 
-await initDB();
+initDB().catch((e) => console.error('[CyberShield DB] init failed:', e?.message || e));
 app.listen(config.port, () =>
   console.log(`CyberShield API listening on http://localhost:${config.port} | Origin: ${config.clientOrigin}`)
 );

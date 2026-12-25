@@ -7,8 +7,8 @@ import { isStrongPassword } from '../utils/security.js';
 dotenv.config();
 
 async function seed() {
-  await initDB();
-  const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  await initDB().catch(() => {});
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
   const adminPassword = process.env.ADMIN_PASSWORD || '';
   const adminName = process.env.ADMIN_NAME || 'DSCE Cyber Admin';
 
