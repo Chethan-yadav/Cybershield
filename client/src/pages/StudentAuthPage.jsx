@@ -92,7 +92,7 @@ export default function StudentAuthPage() {
               />
               <input
                 required
-                placeholder="USN (e.g., 1DS25CY001)"
+                placeholder="USN (e.g., 26UGDS0001)"
                 value={form.usn}
                 onChange={(e) => setForm({ ...form, usn: e.target.value.toUpperCase() })}
                 className="cyber-input font-mono"

@@ -40,7 +40,7 @@ const adminLoginLimiter = rateLimit({
 const registerSchema = z.object({
   fullName: z.string().trim().min(2).max(80),
   email: z.string().trim().email().max(120),
-  usn: z.string().trim().regex(USN_REGEX, 'Enter a valid DSCE USN (e.g., 1DS25CY001).'),
+  usn: z.string().trim().regex(USN_REGEX, 'Enter a valid DSCE USN (e.g., 26UGDS0001).'),
   password: z.string().min(10).max(128),
   confirmPassword: z.string().min(10).max(128),
   captchaToken: z.string().min(1),
