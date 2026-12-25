@@ -28,7 +28,7 @@ export function generateIncidentId() {
   return `CS-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 }
 
-export const USN_REGEX = /^\d{2}UG[A-Z]{2,4}\d{4}$/i;
+export const USN_REGEX = /^26UGDS\d{4}$/i;
 
 export function isStrongPassword(pw) {
   return (
