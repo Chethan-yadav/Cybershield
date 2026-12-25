@@ -6,6 +6,10 @@ import { apiRequest } from '../lib/api';
 const STATUSES = ['Submitted', 'Under Review', 'Investigating', 'Resolved'];
 
 export default function AdminDashboardPage() {
+  const verifyStudent = async (userId) => {
+    await apiRequest(/admin/users/${userId}/verify, { method: 'PATCH' });
+    if (typeof loadUsers === 'function') await loadUsers();
+  };
   const [tab, setTab] = useState('incidents');
   const [stats, setStats] = useState(null);
   const [incidents, setIncidents] = useState([]);
@@ -140,7 +144,7 @@ export default function AdminDashboardPage() {
           <p className="text-xs text-slate-400">Students</p>
           <p className="mt-1 font-mono text-2xl font-bold text-white">{sum.totalStudents ?? 0}</p>
           <p className="mt-1 text-[11px] text-slate-500">
-            {sum.activeStudents ?? 0} active • {sum.suspendedStudents ?? 0} suspended
+            {sum.activeStudents ?? 0} active â€¢ {sum.suspendedStudents ?? 0} suspended
           </p>
         </div>
         <div className="glass-card p-5">
@@ -266,7 +270,7 @@ export default function AdminDashboardPage() {
                   </div>
 
                   <p className="text-slate-400">
-                    Reporter: <strong className="text-white">{inc.reporter?.fullName}</strong> ({inc.reporter?.usn || 'N/A'}) • {inc.reporter?.email}
+                    Reporter: <strong className="text-white">{inc.reporter?.fullName}</strong> ({inc.reporter?.usn || 'N/A'}) â€¢ {inc.reporter?.email}
                   </p>
                   <p className="text-sm text-slate-200">{inc.description}</p>
                   {inc.suspiciousUrl && (
@@ -342,7 +346,7 @@ export default function AdminDashboardPage() {
                   {u.fullName} <span className="font-mono text-cyan-300">{u.usn}</span>
                 </p>
                 <p className="text-slate-400">
-                  {u.email} • Reports: {u.reportCount} • Status:{' '}
+                  {u.email} â€¢ Reports: {u.reportCount} â€¢ Status:{' '}
                   <strong className={u.status === 'suspended' ? 'text-rose-300' : 'text-emerald-300'}>
                     {u.status}
                   </strong>

@@ -201,7 +201,7 @@ router.post('/login', authLimiter, requireCsrfHeader, async (req, res) => {
     return res.status(401).json({ error: 'Invalid student credentials.' });
   }
   if (!user.emailVerified && !skipVerify) {
-    return res.status(403).json({ error: 'Please verify your college email first (check server terminal in dev mode).' });
+    return res.status(403).json({ error: 'Your college email is pending SOC admin verification. Once verified, you can log in normally.' });
   }
   if (user.status === 'suspended') {
     return res.status(403).json({ error: 'Account suspended pending administrator review.' });

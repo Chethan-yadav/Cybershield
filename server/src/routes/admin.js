@@ -185,6 +185,20 @@ router.patch('/users/:id/status', requireCsrfHeader, async (req, res) => {
   return res.json({ message: 'Student status updated.', user: out.user });
 });
 
+
+router.patch('/users/:id/verify', requireCsrfHeader, async (req, res) => {
+  const out = await updateDB((db) => {
+    const u = db.users.find((x) => x.id === req.params.id && x.role === 'student');
+    if (!u) return { error: 'Student account not found.' };
+    if (!u.emailVerified) {
+      u.emailVerified = true;
+      addAudit(db, req.user, 'USER_EMAIL_VERIFIED', 'user', u.usn || u.email, Verified email for ${u.email});
+    }
+    return { ok: true, user: publicUser(u) };
+  });
+  if (out.error) return res.status(404).json({ error: out.error });
+  return res.json({ message: 'Student email verified.', user: out.user });
+});
 router.get('/audit-logs', (_req, res) => {
   res.json({ logs: readDB().auditLogs.slice(0, 150) });
 });
