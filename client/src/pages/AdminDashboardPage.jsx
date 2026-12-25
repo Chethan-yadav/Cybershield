@@ -357,7 +357,7 @@ export default function AdminDashboardPage() {
                 <button
                   type="button"
                   disabled={busyId === u.id}
-                  onClick={() => toggleUserStatus(u, 'suspended')}
+                  {!student.emailVerified && (<button type="button" onClick={() => verifyStudent(student.id)} className="btn-secondary !py-1 !px-2.5 text-xs">Verify Email</button>)} onClick={() => toggleUserStatus(u, 'suspended')}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2 text-rose-200 hover:bg-rose-500/25"
                 >
                   <Ban className="h-3.5 w-3.5" /> Suspend
