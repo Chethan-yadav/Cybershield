@@ -96,7 +96,18 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const openAttachment = async (id) => {
+  
+  const verifyStudent = async (userId) => {
+    try {
+      setBusyId(userId);
+      await apiRequest(`/admin/users/${userId}/verify`, { method: "PATCH" });
+      if (typeof loadAll === "function") await loadAll();
+      else if (typeof fetchUsers === "function") await fetchUsers();
+    } finally {
+      setBusyId(null);
+    }
+  };
+const openAttachment = async (id) => {
     try {
       const res = await fetch(`/api/incidents/${id}/attachment`, {
         credentials: 'include',
@@ -140,7 +151,7 @@ export default function AdminDashboardPage() {
           <p className="text-xs text-slate-400">Students</p>
           <p className="mt-1 font-mono text-2xl font-bold text-white">{sum.totalStudents ?? 0}</p>
           <p className="mt-1 text-[11px] text-slate-500">
-            {sum.activeStudents ?? 0} active â€¢ {sum.suspendedStudents ?? 0} suspended
+            {sum.activeStudents ?? 0} active • {sum.suspendedStudents ?? 0} suspended
           </p>
         </div>
         <div className="glass-card p-5">
@@ -266,7 +277,7 @@ export default function AdminDashboardPage() {
                   </div>
 
                   <p className="text-slate-400">
-                    Reporter: <strong className="text-white">{inc.reporter?.fullName}</strong> ({inc.reporter?.usn || 'N/A'}) â€¢ {inc.reporter?.email}
+                    Reporter: <strong className="text-white">{inc.reporter?.fullName}</strong> ({inc.reporter?.usn || 'N/A'}) • {inc.reporter?.email}
                   </p>
                   <p className="text-sm text-slate-200">{inc.description}</p>
                   {inc.suspiciousUrl && (
@@ -342,7 +353,7 @@ export default function AdminDashboardPage() {
                   {u.fullName} <span className="font-mono text-cyan-300">{u.usn}</span>
                 </p>
                 <p className="text-slate-400">
-                  {u.email} â€¢ Reports: {u.reportCount} â€¢ Status:{' '}
+                  {u.email} • Reports: {u.reportCount} • Status:{' '}
                   <strong className={u.status === 'suspended' ? 'text-rose-300' : 'text-emerald-300'}>
                     {u.status}
                   </strong>
@@ -350,10 +361,11 @@ export default function AdminDashboardPage() {
                 {u.flaggedReason && <p className="mt-1 text-amber-200">Flag: {u.flaggedReason}</p>}
               </div>
               {u.status === 'active' ? (
+                {!u.emailVerified && (  <button type="button" disabled={busyId === u.id} onClick={() => verifyStudent(u.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50">    Verify Email  </button>)}
                 <button
                   type="button"
                   disabled={busyId === u.id}
-                  {!u.emailVerified && (<button type="button" onClick={() => verifyStudent(u.id)} className="btn-secondary !py-1 !px-2.5 text-xs">Verify Email</button>)} onClick={() => toggleUserStatus(u, 'suspended')}
+                  onClick={() => toggleUserStatus(u, 'suspended')}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2 text-rose-200 hover:bg-rose-500/25"
                 >
                   <Ban className="h-3.5 w-3.5" /> Suspend
