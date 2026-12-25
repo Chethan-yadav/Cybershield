@@ -7,11 +7,11 @@ const STATUSES = ['Submitted', 'Under Review', 'Investigating', 'Resolved'];
 
 export default function AdminDashboardPage() {
   const verifyStudent = async (userId) => {
-    await apiRequest(`/admin/users/${userId}/verify`, { method: "PATCH" });
-    if (typeof loadUsers === "function") await loadUsers();
-    else if (typeof fetchUsers === "function") await fetchUsers();
-    else if (typeof loadAll === "function") await loadAll();
-    else if (typeof refresh === "function") await refresh();
+    await apiRequest(`/admin/users/${userId}/verify`, { method: 'PATCH' });
+    if (typeof loadUsers === 'function') await loadUsers();
+    else if (typeof fetchUsers === 'function') await fetchUsers();
+    else if (typeof loadAll === 'function') await loadAll();
+    else if (typeof refresh === 'function') await refresh();
   };
   const [tab, setTab] = useState('incidents');
   const [stats, setStats] = useState(null);
@@ -360,7 +360,7 @@ export default function AdminDashboardPage() {
                 <button
                   type="button"
                   disabled={busyId === u.id}
-                  {!student.emailVerified && (<button type="button" onClick={() => verifyStudent(student.id)} className="btn-secondary !py-1 !px-2.5 text-xs">Verify Email</button>)} onClick={() => toggleUserStatus(u, 'suspended')}
+                  {!u.emailVerified && (<button type="button" onClick={() => verifyStudent(u.id)} className="btn-secondary !py-1 !px-2.5 text-xs">Verify Email</button>)} onClick={() => toggleUserStatus(u, 'suspended')}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2 text-rose-200 hover:bg-rose-500/25"
                 >
                   <Ban className="h-3.5 w-3.5" /> Suspend
