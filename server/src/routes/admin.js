@@ -192,7 +192,7 @@ router.patch('/users/:id/verify', requireCsrfHeader, async (req, res) => {
     if (!u) return { error: 'Student account not found.' };
     if (!u.emailVerified) {
       u.emailVerified = true;
-      addAudit(db, req.user, 'USER_EMAIL_VERIFIED', 'user', u.usn || u.email, Verified email for ${u.email});
+      addAudit(db, req.user, 'USER_EMAIL_VERIFIED', 'user', u.usn || u.email, `Verified email for ${u.email}`);
     }
     return { ok: true, user: publicUser(u) };
   });
