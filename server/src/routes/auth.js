@@ -19,6 +19,7 @@ import {
 import { requireAuth, requireCsrfHeader } from '../middleware/auth.js';
 
 const router = express.Router();
+const skipVerify = process.env.SKIP_EMAIL_VERIFICATION === 'true';
 
 const authLimiter = rateLimit({
   windowMs: 900000,
@@ -134,7 +135,7 @@ router.post('/register', authLimiter, requireCsrfHeader, async (req, res) => {
       role: 'student',
       passwordHash,
       status: 'active',
-      emailVerified: false,
+      emailVerified: skipVerify,
       tokenVersion: 1,
       createdAt: new Date().toISOString(),
       lastLoginAt: null,
@@ -199,7 +200,7 @@ router.post('/login', authLimiter, requireCsrfHeader, async (req, res) => {
     recordFail(key);
     return res.status(401).json({ error: 'Invalid student credentials.' });
   }
-  if (!user.emailVerified) {
+  if (!user.emailVerified && !skipVerify) {
     return res.status(403).json({ error: 'Please verify your college email first (check server terminal in dev mode).' });
   }
   if (user.status === 'suspended') {
