@@ -1,3 +1,4 @@
+import { initDB } from './db/store.js';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -51,6 +52,7 @@ app.use((err, _req, res, _next) => {
   return res.status(500).json({ error: 'An unexpected server error occurred.' });
 });
 
+await initDB();
 app.listen(config.port, () =>
   console.log(`CyberShield API listening on http://localhost:${config.port} | Origin: ${config.clientOrigin}`)
 );
