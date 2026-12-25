@@ -1,404 +1,81 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, ShieldCheck, Search, Flag, CheckCircle2, Ban, RotateCcw } from 'lucide-react';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, AreaChart, Area } from 'recharts';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Activity, AlertTriangle, CheckCircle2, ClipboardList, Download, ExternalLink, RefreshCw, Search, ShieldCheck, UserCheck, UserX, Users } from 'lucide-react';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiRequest } from '../lib/api';
 
-const STATUSES = ['Submitted', 'Under Review', 'Investigating', 'Resolved'];
+const STATUS_OPTIONS = ['All', 'Submitted', 'Under Review', 'Investigating', 'Resolved'];
+const NEXT_STATUSES = ['Submitted', 'Under Review', 'Investigating', 'Resolved'];
+const statusBadgeClass = (s) => s === 'Resolved' ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' : s === 'Investigating' ? 'border-violet-400/35 bg-violet-500/15 text-violet-300' : s === 'Under Review' ? 'border-amber-400/35 bg-amber-500/15 text-amber-300' : 'border-cyan-400/35 bg-cyan-500/15 text-cyan-300';
 
 export default function AdminDashboardPage() {
-  const [tab, setTab] = useState('incidents');
+  const [tab, setTab] = useState('overview');
   const [stats, setStats] = useState(null);
   const [incidents, setIncidents] = useState([]);
   const [users, setUsers] = useState([]);
   const [logs, setLogs] = useState([]);
-
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [flaggedOnly, setFlaggedOnly] = useState(false);
-
-  const [drafts, setDrafts] = useState({});
-  const [busyId, setBusyId] = useState('');
-  const [notice, setNotice] = useState('');
-  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [notesDraft, setNotesDraft] = useState({});
 
   const loadAll = useCallback(async () => {
-    setErr('');
+    setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (query.trim()) params.set('q', query.trim());
-      if (statusFilter !== 'All') params.set('status', statusFilter);
-      if (flaggedOnly) params.set('flagged', 'true');
+      const p = new URLSearchParams();
+      if (query.trim()) p.set('q', query.trim());
+      if (statusFilter !== 'All') p.set('status', statusFilter);
+      if (flaggedOnly) p.set('flagged', 'true');
+      const [s, i, u, l] = await Promise.all([apiRequest('/admin/stats'), apiRequest('/admin/incidents?' + p.toString()), apiRequest('/admin/users?q=' + encodeURIComponent(query.trim())), apiRequest('/admin/audit-logs')]);
+      setStats(s); setIncidents(i.incidents || []); setUsers(u.users || []); setLogs(l.logs || []);
+    } catch (e) { setToast({ type: 'error', message: e?.message || 'Failed to load SOC data.' }); }
+    finally { setLoading(false); }
+  }, [flaggedOnly, query, statusFilter]);
 
-      const [sRes, iRes, uRes, lRes] = await Promise.all([
-        apiRequest('/admin/stats'),
-        apiRequest(`/admin/incidents?${params.toString()}`),
-        apiRequest('/admin/users'),
-        apiRequest('/admin/audit-logs'),
-      ]);
+  useEffect(() => { loadAll(); }, [loadAll]);
 
-      setStats(sRes);
-      setIncidents(iRes.incidents || []);
-      setUsers(uRes.users || []);
-      setLogs(lRes.logs || []);
-    } catch (ex) {
-      setErr(ex.message || 'Failed to load SOC data.');
-    }
-  }, [query, statusFilter, flaggedOnly]);
-
-  useEffect(() => {
-    loadAll();
-  }, [loadAll]);
-
-  const updateIncident = async (inc, extra = {}) => {
-    setBusyId(inc.id);
-    setErr('');
-    setNotice('');
-    const d = drafts[inc.id] || {};
-    const payload = {
-      status: d.status || inc.status,
-      note: (d.note || '').trim() || undefined,
-      clearFlag: Boolean(extra.clearFlag),
-    };
-    try {
-      await apiRequest(`/admin/incidents/${inc.id}`, {
-        method: 'PATCH',
-        body: payload,
-      });
-      setDrafts((prev) => ({ ...prev, [inc.id]: { status: payload.status, note: '' } }));
-      setNotice(`Updated ${inc.incidentId}.`);
-      await loadAll();
-    } catch (ex) {
-      setErr(ex.message || 'Update failed.');
-    } finally {
-      setBusyId('');
-    }
+  const runAction = async (id, fn, okMsg) => {
+    setBusyId(id);
+    try { await fn(); setToast({ type: 'success', message: okMsg }); await loadAll(); }
+    catch (e) { setToast({ type: 'error', message: e?.message || 'Action failed.' }); }
+    finally { setBusyId(null); }
   };
 
-  const toggleUserStatus = async (u, nextStatus) => {
-    setBusyId(u.id);
-    setErr('');
-    setNotice('');
-    try {
-      await apiRequest(`/admin/users/${u.id}/status`, {
-        method: 'PATCH',
-        body: {
-          status: nextStatus,
-          reason: nextStatus === 'suspended' ? 'Suspended by SOC administrator.' : 'Reactivated by SOC administrator.',
-          clearFlag: nextStatus === 'active',
-        },
-      });
-      setNotice(`${u.usn || u.email} set to ${nextStatus}.`);
-      await loadAll();
-    } catch (ex) {
-      setErr(ex.message || 'Failed to update student status.');
-    } finally {
-      setBusyId('');
-    }
+  const exportCsv = () => {
+    const rows = [['Incident ID', 'Category', 'Status', 'Flagged', 'USN', 'Email', 'Created At'], ...incidents.map((i) => [i.incidentId, i.category, i.status, i.flagged ? 'YES' : 'NO', i.reporter?.usn || '', i.reporter?.email || '', i.createdAt])];
+    const blob = new Blob([rows.map((r) => r.map((v) => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'cybershield-incidents.csv'; a.click(); URL.revokeObjectURL(url);
   };
 
-  
-  const verifyStudent = async (userId) => {
-    try {
-      setBusyId(userId);
-      await apiRequest(`/admin/users/${userId}/verify`, { method: "PATCH" });
-      if (typeof loadAll === "function") await loadAll();
-      else if (typeof fetchUsers === "function") await fetchUsers();
-    } finally {
-      setBusyId(null);
-    }
-  };
-const openAttachment = async (id) => {
-    try {
-      const res = await fetch(`/api/incidents/${id}/attachment`, {
-        credentials: 'include',
-        headers: { 'X-CyberShield-CSRF': '1' },
-      });
-      if (!res.ok) throw new Error('Attachment unavailable.');
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      window.open(url, '_blank', 'noopener,noreferrer');
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-    } catch (ex) {
-      setErr(ex.message);
-    }
-  };
-
-  const sum = stats?.summary || {};
+  const summary = stats?.summary || { totalStudents: 0, pendingReports: 0, flaggedReports: 0, resolvedReports: 0 };
+  const kpis = useMemo(() => [
+    { label: 'Total Students', value: summary.totalStudents, icon: Users, accent: 'text-cyan-300' },
+    { label: 'Open Reports', value: summary.pendingReports, icon: ClipboardList, accent: 'text-amber-300' },
+    { label: 'Flagged Reports', value: summary.flaggedReports, icon: AlertTriangle, accent: 'text-rose-300' },
+    { label: 'Resolved', value: summary.resolvedReports, icon: CheckCircle2, accent: 'text-emerald-300' },
+  ], [summary]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/10 px-3 py-1 text-xs text-violet-200">
-            <ShieldCheck className="h-3.5 w-3.5" /> DSCE SOC Console
-          </div>
-          <h1 className="mt-2 font-display text-3xl font-bold text-white">Administrator Dashboard</h1>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/35 bg-violet-500/15 px-3 py-1 font-mono text-xs text-violet-200"><ShieldCheck className="h-3.5 w-3.5" /> DSCE Campus SOC</span>
+          <h1 className="mt-2 font-display text-3xl font-bold text-white">Admin SOC Console</h1>
         </div>
-        <button type="button" onClick={loadAll} className="btn-secondary">
-          <RefreshCw className="h-4 w-4" /> Refresh
-        </button>
-      </div>
-
-      {err && <p className="mt-4 text-sm text-rose-300">{err}</p>}
-      {notice && (
-        <p className="mt-4 inline-flex items-center gap-1.5 text-sm text-emerald-300">
-          <CheckCircle2 className="h-4 w-4" /> {notice}
-        </p>
-      )}
-
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="glass-card p-5">
-          <p className="text-xs text-slate-400">Students</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-white">{sum.totalStudents ?? 0}</p>
-          <p className="mt-1 text-[11px] text-slate-500">
-            {sum.activeStudents ?? 0} active • {sum.suspendedStudents ?? 0} suspended
-          </p>
-        </div>
-        <div className="glass-card p-5">
-          <p className="text-xs text-slate-400">Total Reports</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-cyan-300">{sum.totalReports ?? 0}</p>
-          <p className="mt-1 text-[11px] text-slate-500">{sum.pendingReports ?? 0} pending triage</p>
-        </div>
-        <div className="glass-card p-5">
-          <p className="text-xs text-slate-400">Flagged Reports</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-amber-300">{sum.flaggedReports ?? 0}</p>
-          <p className="mt-1 text-[11px] text-slate-500">{sum.flaggedStudents ?? 0} flagged students</p>
-        </div>
-        <div className="glass-card p-5">
-          <p className="text-xs text-slate-400">Resolved</p>
-          <p className="mt-1 font-mono text-2xl font-bold text-emerald-300">{sum.resolvedReports ?? 0}</p>
-          <p className="mt-1 text-[11px] text-slate-500">Closed cases</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={exportCsv} className="btn-secondary !py-2 !px-3.5 text-xs"><Download className="h-4 w-4" /> Export CSV</button>
+          <button type="button" onClick={loadAll} disabled={loading} className="btn-primary !py-2 !px-3.5 text-xs"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh</button>
         </div>
       </div>
-
-      {stats && (
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <div className="glass-card p-5">
-            <h2 className="text-sm font-semibold text-white">14-Day Report Trend</h2>
-            <div className="mt-3 h-52">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={stats.trend || []}>
-                  <XAxis dataKey="date" stroke="#64748b" fontSize={11} />
-                  <YAxis allowDecimals={false} stroke="#64748b" fontSize={11} />
-                  <Tooltip contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #38bdf8' }} />
-                  <Area type="monotone" dataKey="reports" stroke="#00e5ff" fill="rgba(0,229,255,0.2)" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-          <div className="glass-card p-5">
-            <h2 className="text-sm font-semibold text-white">Reports by Category</h2>
-            <div className="mt-3 h-52">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={stats.byCategory || []}>
-                  <XAxis dataKey="name" stroke="#64748b" fontSize={10} interval={0} angle={-12} textAnchor="end" height={50} />
-                  <YAxis allowDecimals={false} stroke="#64748b" fontSize={11} />
-                  <Tooltip contentStyle={{ backgroundColor: '#0f172a', border: '1px solid #8b5cf6' }} />
-                  <Bar dataKey="count" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="mt-8 flex flex-wrap gap-2 border-b border-slate-800 pb-3">
-        {[
-          { id: 'incidents', label: `Incidents (${incidents.length})` },
-          { id: 'users', label: `Students (${users.length})` },
-          { id: 'audit', label: `Audit Logs (${logs.length})` },
-        ].map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold ${
-              tab === t.id ? 'bg-violet-500/20 text-violet-200 border border-violet-400/40' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {tab === 'incidents' && (
-        <div className="mt-5 space-y-4">
-          <div className="flex flex-wrap gap-3">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search ID, USN, name, category, description..."
-                className="cyber-input pl-10"
-              />
-            </div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="cyber-input !w-44"
-            >
-              <option value="All">All Statuses</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => setFlaggedOnly((f) => !f)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-4 text-xs font-semibold ${
-                flaggedOnly ? 'border-amber-400 bg-amber-500/20 text-amber-200' : 'border-slate-700 text-slate-300'
-              }`}
-            >
-              <Flag className="h-3.5 w-3.5" /> Flagged Only
-            </button>
-          </div>
-
-          {incidents.length === 0 ? (
-            <div className="glass-card p-6 text-sm text-slate-400">No incident reports match the filter.</div>
-          ) : (
-            incidents.map((inc) => {
-              const dr = drafts[inc.id] || { status: inc.status, note: '' };
-              return (
-                <div key={inc.id} className="glass-card space-y-3 p-5 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-sm font-bold text-cyan-300">{inc.incidentId}</span>
-                      <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">{inc.category}</span>
-                      {inc.flagged && (
-                        <span className="rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-amber-200">
-                          FLAGGED: {inc.flagReason || 'Review'}
-                        </span>
-                      )}
-                    </div>
-                    <span className="font-mono text-slate-500">{new Date(inc.createdAt).toLocaleString()}</span>
-                  </div>
-
-                  <p className="text-slate-400">
-                    Reporter: <strong className="text-white">{inc.reporter?.fullName}</strong> ({inc.reporter?.usn || 'N/A'}) • {inc.reporter?.email}
-                  </p>
-                  <p className="text-sm text-slate-200">{inc.description}</p>
-                  {inc.suspiciousUrl && (
-                    <p className="break-all font-mono text-amber-200">URL: {inc.suspiciousUrl}</p>
-                  )}
-                  {inc.hasAttachment && (
-                    <button
-                      type="button"
-                      onClick={() => openAttachment(inc.id)}
-                      className="text-cyan-300 underline"
-                    >
-                      View Screenshot Attachment
-                    </button>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-2 pt-2">
-                    <select
-                      value={dr.status}
-                      onChange={(e) =>
-                        setDrafts((prev) => ({ ...prev, [inc.id]: { ...dr, status: e.target.value } }))
-                      }
-                      className="cyber-input !w-44 !py-2"
-                    >
-                      {STATUSES.map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      value={dr.note}
-                      onChange={(e) =>
-                        setDrafts((prev) => ({ ...prev, [inc.id]: { ...dr, note: e.target.value } }))
-                      }
-                      placeholder="Add SOC triage note..."
-                      className="cyber-input flex-1 !py-2"
-                    />
-                    <button
-                      type="button"
-                      disabled={busyId === inc.id}
-                      onClick={() => updateIncident(inc)}
-                      className="btn-primary !py-2"
-                    >
-                      Save
-                    </button>
-                    {inc.flagged && (
-                      <button
-                        type="button"
-                        disabled={busyId === inc.id}
-                        onClick={() => updateIncident(inc, { clearFlag: true })}
-                        className="btn-secondary !py-2"
-                      >
-                        Clear Flag
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      )}
-
-      {tab === 'users' && (
-        <div className="mt-5 space-y-3">
-          {users.map((u) => (
-            <div
-              key={u.id}
-              className="glass-card flex flex-wrap items-center justify-between gap-4 p-4 text-xs"
-            >
-              <div>
-                <p className="text-sm font-semibold text-white">
-                  {u.fullName} <span className="font-mono text-cyan-300">{u.usn}</span>
-                </p>
-                <p className="text-slate-400">
-                  {u.email} • Reports: {u.reportCount} • Status:{' '}
-                  <strong className={u.status === 'suspended' ? 'text-rose-300' : 'text-emerald-300'}>
-                    {u.status}
-                  </strong>
-                </p>
-                {u.flaggedReason && <p className="mt-1 text-amber-200">Flag: {u.flaggedReason}</p>}
-              </div>
-              {u.status === 'active' ? (
-                {!u.emailVerified && (  <button type="button" disabled={busyId === u.id} onClick={() => verifyStudent(u.id)} className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50">    Verify Email  </button>)}
-                <button
-                  type="button"
-                  disabled={busyId === u.id}
-                  onClick={() => toggleUserStatus(u, 'suspended')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3.5 py-2 text-rose-200 hover:bg-rose-500/25"
-                >
-                  <Ban className="h-3.5 w-3.5" /> Suspend
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={busyId === u.id}
-                  onClick={() => toggleUserStatus(u, 'active')}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-emerald-200 hover:bg-emerald-500/25"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reactivate
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === 'audit' && (
-        <div className="mt-5 space-y-2">
-          {logs.map((l) => (
-            <div key={l.id} className="glass-card flex flex-wrap justify-between gap-2 p-3.5 text-xs">
-              <div>
-                <span className="font-mono font-semibold text-violet-300">{l.action}</span>{' '}
-                <span className="text-slate-400">by {l.actorEmail}</span>
-                {l.details && <p className="mt-0.5 text-slate-300">{l.details}</p>}
-              </div>
-              <span className="font-mono text-slate-500">{new Date(l.createdAt).toLocaleString()}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      {toast && <div className={`mt-4 flex items-center justify-between rounded-xl border px-4 py-3 text-sm ${toast.type === 'error' ? 'border-rose-400/40 bg-rose-500/15 text-rose-200' : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'}`}><span>{toast.message}</span><button type="button" onClick={() => setToast(null)} className="text-xs underline">Dismiss</button></div>}
+      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{kpis.map(({ label, value, icon: Icon, accent }) => <div key={label} className="glass-card p-5"><div className="flex items-center justify-between"><span className="text-xs uppercase tracking-wider text-slate-400">{label}</span><Icon className={`h-5 w-5 ${accent}`} /></div><p className="mt-2 font-mono text-3xl font-bold text-white">{value}</p></div>)}</div>
+      <div className="mt-6 flex flex-wrap gap-2 border-b border-slate-800 pb-3">{[['overview', 'Overview'], ['incidents', `Incidents (${incidents.length})`], ['students', `Students (${users.length})`], ['audit', `Audit Logs (${logs.length})`]].map(([id, label]) => <button key={id} type="button" onClick={() => setTab(id)} className={`rounded-xl px-4 py-2 text-sm font-medium ${tab === id ? 'bg-cyan-500/20 text-cyan-200 ring-1 ring-cyan-400/40' : 'text-slate-400 hover:bg-slate-900 hover:text-white'}`}>{label}</button>)}</div>
+      {tab === 'overview' && <div className="mt-6 grid gap-6 lg:grid-cols-2"><div className="glass-card p-5"><h2 className="font-display text-base font-semibold text-white">14-Day Report Trend</h2><div className="mt-4 h-64"><ResponsiveContainer width="100%" height="100%"><AreaChart data={stats?.trend || []}><CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" /><XAxis dataKey="date" stroke="#94a3b8" fontSize={12} /><YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} /><Tooltip contentStyle={{ backgroundColor: '#0b1224', borderColor: '#334155' }} /><Area type="monotone" dataKey="reports" stroke="#22d3ee" fill="rgba(34,211,238,0.2)" /></AreaChart></ResponsiveContainer></div></div><div className="glass-card p-5"><h2 className="font-display text-base font-semibold text-white">Reports by Category</h2><div className="mt-4 h-64"><ResponsiveContainer width="100%" height="100%"><BarChart data={stats?.byCategory || []}><CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.12)" /><XAxis dataKey="name" stroke="#94a3b8" fontSize={11} interval={0} angle={-18} textAnchor="end" height={60} /><YAxis stroke="#94a3b8" fontSize={12} allowDecimals={false} /><Tooltip contentStyle={{ backgroundColor: '#0b1224', borderColor: '#334155' }} /><Bar dataKey="count" fill="#8b5cf6" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div></div></div>}
+      {tab === 'incidents' && <div className="mt-6 space-y-4"><div className="glass-card flex flex-wrap items-center gap-3 p-4"><div className="relative min-w-[220px] flex-1"><Search className="absolute left-3 top-3 h-4 w-4 text-slate-500" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search ID, USN, email, category..." className="cyber-input pl-9 !py-2" /></div><select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="cyber-input !w-auto !py-2">{STATUS_OPTIONS.map((s) => <option key={s} value={s}>{s}</option>)}</select><label className="inline-flex items-center gap-2 text-xs text-slate-300"><input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} />Flagged only</label></div>{incidents.map((inc) => <div key={inc.id} className="glass-card space-y-3 p-5"><div className="flex flex-wrap items-center justify-between gap-2"><div className="flex flex-wrap items-center gap-2"><span className="font-mono text-sm font-bold text-cyan-300">{inc.incidentId}</span><span className={`rounded-full border px-2.5 py-0.5 text-xs ${statusBadgeClass(inc.status)}`}>{inc.status}</span>{inc.flagged && <span className="rounded-full border border-rose-400/40 bg-rose-500/15 px-2.5 py-0.5 text-xs text-rose-200">Flagged</span>}</div><span className="text-xs text-slate-400">{inc.reporter?.usn || 'N/A'} · {inc.reporter?.email || 'N/A'}</span></div><p className="text-sm text-slate-200">{inc.description}</p><div className="flex flex-wrap items-center gap-2"><select value={inc.status} disabled={busyId === inc.id} onChange={(e) => runAction(inc.id, () => apiRequest('/admin/incidents/' + inc.id, { method: 'PATCH', body: { status: e.target.value } }), 'Incident updated.')} className="cyber-input !w-auto !py-1.5 text-xs">{NEXT_STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}</select><input value={notesDraft[inc.id] || ''} onChange={(e) => setNotesDraft((p) => ({ ...p, [inc.id]: e.target.value }))} placeholder="Add SOC note..." className="cyber-input !w-64 !py-1.5 text-xs" /><button type="button" disabled={busyId === inc.id || !(notesDraft[inc.id] || '').trim()} onClick={() => { const note = notesDraft[inc.id].trim(); setNotesDraft((p) => ({ ...p, [inc.id]: '' })); runAction(inc.id, () => apiRequest('/admin/incidents/' + inc.id, { method: 'PATCH', body: { note } }), 'Note saved.'); }} className="btn-secondary !py-1.5 !px-3 text-xs">Save Note</button>{inc.flagged && <button type="button" disabled={busyId === inc.id} onClick={() => runAction(inc.id, () => apiRequest('/admin/incidents/' + inc.id, { method: 'PATCH', body: { clearFlag: true } }), 'Flag cleared.')} className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs text-amber-200">Clear Flag</button>}{inc.hasAttachment && <a href={`/api/incidents/${inc.id}/attachment`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-cyan-300 hover:underline">Attachment <ExternalLink className="h-3.5 w-3.5" /></a>}</div></div>)}</div>}
+      {tab === 'students' && <div className="mt-6 space-y-3">{users.map((u) => <div key={u.id} className="glass-card flex flex-wrap items-center justify-between gap-4 p-4"><div><div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-white">{u.fullName}</span><span className="font-mono text-xs text-cyan-300">{u.usn || 'NO-USN'}</span><span className={`rounded-full border px-2 py-0.5 text-[11px] ${u.emailVerified ? 'border-emerald-400/35 bg-emerald-500/15 text-emerald-300' : 'border-amber-400/35 bg-amber-500/15 text-amber-300'}`}>{u.emailVerified ? 'Verified' : 'Unverified'}</span></div><p className="text-xs text-slate-400">{u.email} · Status: <span className="text-slate-200">{u.status}</span> · Reports: {u.reportCount ?? 0}</p></div><div className="flex flex-wrap items-center gap-2">{!u.emailVerified && <button type="button" disabled={busyId === u.id} onClick={() => runAction(u.id, () => apiRequest('/admin/users/' + u.id + '/verify', { method: 'PATCH' }), `Email verified for ${u.email}.`)} className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-400/40 bg-cyan-500/15 px-3 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/25 disabled:opacity-50"><UserCheck className="h-3.5 w-3.5" /> Verify Email</button>}{u.status === 'suspended' ? <button type="button" disabled={busyId === u.id} onClick={() => runAction(u.id, () => apiRequest('/admin/users/' + u.id + '/status', { method: 'PATCH', body: { status: 'active', clearFlag: true, reason: 'Reactivated by SOC admin.' } }), `${u.email} reactivated.`)} className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"><Activity className="h-3.5 w-3.5" /> Reactivate</button> : <button type="button" disabled={busyId === u.id} onClick={() => runAction(u.id, () => apiRequest('/admin/users/' + u.id + '/status', { method: 'PATCH', body: { status: 'suspended', reason: 'Suspended by SOC admin.' } }), `${u.email} suspended.`)} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-2 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 disabled:opacity-50"><UserX className="h-3.5 w-3.5" /> Suspend</button>}</div></div>)}</div>}
+      {tab === 'audit' && <div className="mt-6 space-y-2">{logs.map((l) => <div key={l.id} className="glass-card flex flex-wrap justify-between gap-2 p-3.5 text-xs"><div><span className="font-mono font-semibold text-cyan-300">{l.action}</span> <span className="text-slate-300">{l.details}</span></div><span className="text-slate-500">{l.actorEmail} · {new Date(l.createdAt).toLocaleString()}</span></div>)}</div>}
     </div>
   );
 }
